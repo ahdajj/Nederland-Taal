@@ -151,76 +151,142 @@ const Auth = (req, res) => {
     }
 };
 
+
 const Lessonprogress = async (req, res) => {
     try {
-        const  id  = req.user;                                          // set by middleware
-        const { lessonId, completedParts, isCompleted , totalParts ,examId}=req.body
-        const user = await Usermodel.findById(id);
-        if (!user) {
-            return res.status(404).json("User not found" );
+        const { lessonId, completedParts, isCompleted, totalParts, examId } = req.body;
+
+        // Validate lesson ID
+        if (typeof lessonId !== 'string' || !lessonId.trim()) {
+            return res.status(400).json('Invalid lesson ID');
         }
-        const existingLesson = user.LessonProgress.find((lesson) => lesson.lessonId === lessonId);
+
+        // Validate completed parts
+        if (
+            !Array.isArray(completedParts) ||
+            !completedParts.every(part => typeof part === 'string')
+        ) {
+            return res.status(400).json('Invalid completed parts');
+        }
+
+        // Validate total parts
+        if (
+            !Number.isInteger(totalParts) ||
+            totalParts < 0 ||
+            completedParts.length > totalParts
+        ) {
+            return res.status(400).json('Invalid total parts');
+        }
+
+        // Validate completion status
+        if (typeof isCompleted !== 'boolean') {
+            return res.status(400).json('Invalid completion status');
+        }
+
+        // Validate optional exam ID
+        if (
+            examId !== undefined &&
+            examId !== null &&
+            typeof examId !== 'string'
+        ) {
+            return res.status(400).json('Invalid exam ID');
+        }
+
+        const user = await Usermodel.findById(req.user);
+
+        if (!user) {
+            return res.status(404).json('User not found');
+        }
+
+        const existingLesson = user.LessonProgress.find(
+            lesson => lesson.lessonId === lessonId.trim()
+        );
+
         if (existingLesson) {
             existingLesson.completedParts = completedParts;
             existingLesson.isCompleted = isCompleted;
             existingLesson.totalParts = totalParts;
-            existingLesson.examId = examId;
+            existingLesson.examId = examId || null;
         } else {
             user.LessonProgress.push({
-                lessonId,
+                lessonId: lessonId.trim(),
                 completedParts,
                 isCompleted,
                 totalParts,
-                examId
+                examId: examId || null
             });
         }
 
         await user.save();
+
         return res.json({
-            message: "Lesson progress saved successfully",
+            message: 'Lesson progress saved successfully',
             lessonProgress: user.LessonProgress
         });
 
     } catch (error) {
-        console.error(error);
-        res.status(500).json("Server error");
+        console.error('Lesson progress error:', error);
+        return res.status(500).json('Server error');
     }
 };
 
-const Examprogress = async (req,res)=>{
+
+
+const Examprogress = async (req, res) => {
     try {
-        const id=req.user                                           // set by middleware
-        const{examId , score}=req.body  
-        const user = await Usermodel.findById(id)
-        if(!user){
-           return  res.status(404).json('Cant find user')
+        const { examId, score } = req.body;
+
+        if (typeof examId !== 'string' || !examId.trim()) {
+            return res.status(400).json('Invalid exam ID');
         }
-        const Existingexam = user.ExamProgress.find((exam)=>exam.examId ==examId)
-        if(Existingexam){
-            Existingexam.score=score
-            Existingexam.date = new Date();
+
+        if (
+            typeof score !== 'number' ||
+            !Number.isFinite(score) ||
+            score < 0 ||
+            score > 100
+        ) {
+            return res.status(400).json('Score must be between 0 and 100');
+        }
+
+        const user = await Usermodel.findById(req.user);
+
+        if (!user) {
+            return res.status(404).json('User not found');
+        }
+
+        const existingExam = user.ExamProgress.find(
+            exam => exam.examId === examId.trim()
+        );
+
+        if (existingExam) {
+            existingExam.score = score;
+            existingExam.date = new Date();
         } else {
-             user.ExamProgress.push({
-                examId,
+            user.ExamProgress.push({
+                examId: examId.trim(),
                 score,
                 date: new Date()
             });
         }
 
-        await user.save()
+        await user.save();
+
         return res.json({
-            message: "Exam progress saved successfully",
+            message: 'Exam progress saved successfully',
             ExamProgress: user.ExamProgress
         });
-    } catch(error) {
-        console.error(error);
-        res.status(500).json("Server error");
-    }   
-}
+
+    } catch (error) {
+        console.error('Exam progress error:', error);
+        return res.status(500).json('Server error');
+    }
+};
+
 const UserProfile = async (req,res)=>{
     const id = req.user
     try{
-        const user = await Usermodel. findById(id)
+        const user = await  Usermodel.findById(id).select('-Password')
          if (!user) {
             return res.status(404).json('User not found');
         }

@@ -37,7 +37,8 @@ const UserSchema = new mongoose.Schema({
 
             totalParts: {
                 type: Number,
-                default: 0
+                default: 0,
+                min: 0
             },
 
             isCompleted: {
@@ -62,7 +63,9 @@ const UserSchema = new mongoose.Schema({
             score: {
                 type: Number,
                 required: true,
-                default: 0
+                default: 0,
+                min: 0,
+                max: 100
             },
 
             date: {
