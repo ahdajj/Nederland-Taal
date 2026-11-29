@@ -1,7 +1,8 @@
 const Usermodel = require('../Model/Usermodel')
 const bcrypt = require('bcrypt')
 const jwt = require('jsonwebtoken')
-
+require('dotenv').config()
+const Secret = process.env.Secret
 
 const Signup =(req,res)=>{
     if( !req.body.FullName || !req.body.Email || !req.body.Password){
@@ -44,7 +45,7 @@ const Login=(req,res)=>{
                          Name:user.FullName,
                          id:user._id
                     }
-                    let userToken=jwt.sign(TokenData,'1234')
+                    let userToken=jwt.sign(TokenData,Secret)
                     res.cookie('UserLoggedIn',true,{ httpOnly: true, secure: true})
                     res.cookie('Token',userToken,{ httpOnly: true, secure: true })
                     res.json(user.FullName)
@@ -69,7 +70,7 @@ const logout = (req,res)=>{
 const Auth= (req,res)=>{
     const Token=req.cookies.Token
     if(Token){
-        const decodedUser=jwt.verify(Token, '1234')
+        const decodedUser=jwt.verify(Token, Secret)
         res.json(decodedUser.Name)
     } else {
         res.status(401).json('Invalid Token')
@@ -154,7 +155,7 @@ const Authmiddleware =(req ,res , next)=>{
     const Token=req.cookies.Token
     if(Token){
         try{
-        const decodeduser=jwt.verify( Token,'1234')
+        const decodeduser=jwt.verify( Token,Secret)
         req.user=decodeduser.id
         next()
         }
@@ -185,7 +186,7 @@ module.exports ={
 // // middle ware
 // const userAuth = (req,res,next)=>{
 //     if(req.cookies.Token){
-//         jwt.verify(req.cookies.Token , '1234' , function (err,decoded){
+//         jwt.verify(req.cookies.Token , Secret , function (err,decoded){
 //             if(err){
 //                 console.log('error with verify token')
 //             } else {

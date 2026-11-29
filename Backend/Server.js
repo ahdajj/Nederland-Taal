@@ -4,8 +4,10 @@ const route=require('./Config/Routes')
 require('./Config/DB')
 const cookieParser = require('cookie-parser')
 const cors = require('cors');
+require('dotenv').config()
 
-app.listen(3500, ()=>{console.log('Server Connected')})
+const Port = process.env.Port
+app.listen(Port, ()=>{console.log(`Server connected on port ${Port}`, )})
 
 app.use(express.urlencoded({extended: true}))
 app.use(express.json())
