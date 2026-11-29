@@ -4,78 +4,152 @@ const jwt = require('jsonwebtoken')
 require('dotenv').config()
 const Secret = process.env.Secret
 
-const Signup =(req,res)=>{
-    if( !req.body.FullName || !req.body.Email || !req.body.Password){
-      return  res.status(400).json('Please fill all fields')
-    }
-    if( req.body.Email.includes('@')===false){
-       return res.status(400).json('WrongEmail')
-       //return res.status(400).json({ message: "Email is Wrong" });
-    }
-    Usermodel.findOne({Email:req.body.Email})
-       .then((data)=>{
-           if(data){
-             return res.status(400).json('Email already exists')
-           } else {
-            var hash = bcrypt.hashSync(req.body.Password,12)
-            const newuser=new Usermodel({...req.body,Password:hash})
-             newuser.save()
-            .then(()=>{
-                return res.json('User Saved')})
-            .catch(err=>{
-                res.status(500).json('Error saving user')})
-           }
-        })
-       .catch(err =>{res.status(500).json('Database error')})  
-}
+const cookieOptions = {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax',
+    path: '/'
+};
 
-const Login=(req,res)=>{
-    if(!req.body.Email || !req.body.Password){
-      return  res.status(400).json('Please fill all fields')
-    }
-    if( req.body.Email.includes('@')===false){
-      return res.status(400).json('WrongEmail')
-    }
-    Usermodel.findOne({Email:req.body.Email})
-    .then(user =>{
-        if(user !==null){
-            let CorrectPass=bcrypt.compareSync(req.body.Password , user.Password)
-                if(CorrectPass){
-                    let TokenData={
-                         Name:user.FullName,
-                         id:user._id
-                    }
-                    let userToken=jwt.sign(TokenData,Secret)
-                    res.cookie('UserLoggedIn',true,{ httpOnly: true, secure: true})
-                    res.cookie('Token',userToken,{ httpOnly: true, secure: true })
-                    res.json(user.FullName)
-                }else{
-                    res.status(400).json('Passowrd Incorrect')
-                }
-        }else{
-            res.status(400).json('User Doesnt Exist')
-        }    
-    })
-    .catch(err=>{
-        res.status(500).json('Database error')
-    })
-}
+// SIGNUP
+const Signup = async (req, res) => {
+    try {
+        const { FullName, Email, Password } = req.body;
 
+        if (!FullName || !Email || !Password) {
+            return res.status(400).json('Please fill all fields');
+        }
+
+        const normalizedEmail = Email.trim().toLowerCase();
+
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+            return res.status(400).json('WrongEmail');
+        }
+
+        if (Password.length < 8) {
+            return res.status(400).json('Password must be at least 8 characters');
+        }
+
+        const existingUser = await Usermodel.findOne({
+            Email: normalizedEmail
+        });
+
+        if (existingUser) {
+            return res.status(409).json('Email already exists');
+        }
+
+        const hashedPassword = await bcrypt.hash(Password, 12);
+
+        const newUser = new Usermodel({
+            FullName: FullName.trim(),
+            Email: normalizedEmail,
+            Password: hashedPassword
+        });
+
+        await newUser.save();
+
+        return res.status(201).json('User Saved');
+
+    } catch (error) {
+        if (error.code === 11000) {
+            return res.status(409).json('Email already exists');
+        }
+
+        console.error('Signup error:', error);
+        return res.status(500).json('Server error');
+    }
+};
+
+// LOGIN
+const Login = async (req, res) => {
+    try {
+        const { Email, Password } = req.body;
+
+        if (!Email || !Password) {
+            return res.status(400).json('Please fill all fields');
+        }
+
+        const normalizedEmail = Email.trim().toLowerCase();
+
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+            return res.status(400).json('WrongEmail');
+        }
+
+        const user = await Usermodel.findOne({
+            Email: normalizedEmail
+        });
+
+        if (!user) {
+            return res.status(400).json('User Doesnt Exist');
+        }
+
+        const correctPassword = await bcrypt.compare(
+            Password,
+            user.Password
+        );
+
+        if (!correctPassword) {
+            return res.status(400).json('Password Incorrect');
+        }
+
+        if (!Secret) {
+            console.error('JWT secret is missing');
+            return res.status(500).json('Server configuration error');
+        }
+
+        const token = jwt.sign(
+            { Name: user.FullName,id: user._id},
+            Secret,
+            { expiresIn: '1d' }
+        );
+
+        res.cookie('UserLoggedIn', true, {
+            ...cookieOptions,
+            maxAge: 24 * 60 * 60 * 1000
+        });
+
+        res.cookie('Token', token, {
+            ...cookieOptions,
+            maxAge: 24 * 60 * 60 * 1000
+        });
+
+        return res.json(user.FullName);
+
+    } catch (error) {
+        console.error('Login error:', error);
+        return res.status(500).json('Server error');
+    }
+};
+
+
+// LOGOUT
 const logout = (req,res)=>{
     res.clearCookie('UserLoggedIn');
     res.clearCookie('Token');
     res.json('LoggedOut')
 }
 
-const Auth= (req,res)=>{
-    const Token=req.cookies.Token
-    if(Token){
-        const decodedUser=jwt.verify(Token, Secret)
-        res.json(decodedUser.Name)
-    } else {
-        res.status(401).json('Invalid Token')
+// CHECK AUTHENTICATION
+const Auth = (req, res) => {
+    try {
+        const token = req.cookies?.Token;
+
+        if (!token) {
+            return res.status(401).json('Invalid Token');
+        }
+
+        if (!Secret) {
+            return res.status(500).json('Server configuration error');
+        }
+
+        const decodedUser = jwt.verify(token, Secret);
+
+        return res.json(decodedUser.Name);
+
+    } catch (error) {
+        return res.status(401).json('Invalid or expired token');
     }
-}
+};
 
 const Lessonprogress = async (req, res) => {
     try {
@@ -89,6 +163,8 @@ const Lessonprogress = async (req, res) => {
         if (existingLesson) {
             existingLesson.completedParts = completedParts;
             existingLesson.isCompleted = isCompleted;
+            existingLesson.totalParts = totalParts;
+            existingLesson.examId = examId;
         } else {
             user.LessonProgress.push({
                 lessonId,
@@ -122,11 +198,13 @@ const Examprogress = async (req,res)=>{
         const Existingexam = user.ExamProgress.find((exam)=>exam.examId ==examId)
         if(Existingexam){
             Existingexam.score=score
+            Existingexam.date = new Date();
         } else {
-            user.ExamProgress.push({
+             user.ExamProgress.push({
                 examId,
-                score
-            })
+                score,
+                date: new Date()
+            });
         }
 
         await user.save()
@@ -143,7 +221,10 @@ const UserProfile = async (req,res)=>{
     const id = req.user
     try{
         const user = await Usermodel. findById(id)
-        res.json(user)
+         if (!user) {
+            return res.status(404).json('User not found');
+        }
+        return res.json(user)
     } catch(err){
          res.status(500).json("Server error");
     }
@@ -177,77 +258,3 @@ module.exports ={
     Authmiddleware,
     UserProfile
 }
-
-
-// const getUser = (req,res)=>{
-//      res.json(req.user.fulName);
-// }
-
-// // middle ware
-// const userAuth = (req,res,next)=>{
-//     if(req.cookies.Token){
-//         jwt.verify(req.cookies.Token , Secret , function (err,decoded){
-//             if(err){
-//                 console.log('error with verify token')
-//             } else {
-//                 req.user=decoded
-//             }
-//         })
-//         next()
-//     } else {
-//         console.log('Login first')
-//     //    res.json('Login first')
-//     }
-// }
-
-// updating with .findById() , .findByIdandUpdate
-// If performance matters → use findByIdAndUpdate
-// If readability matters → use findById + save
-// const LessonProgress = async (req, res) => {
-//  try {
-//     const { id, lessonId, completedParts, isCompleted } = req.body;
-
-//     // Try to update existing lesson progress
-//     const updated = await User.findOneAndUpdate(
-//       { _id: id, "LessonProgress.lessonId": lessonId },
-//       {
-//         $set: {
-//           "LessonProgress.$.completedParts": completedParts,
-//           "LessonProgress.$.isCompleted": isCompleted
-//         }
-//       },
-//       { new: true }
-//     );
-
-//     if (updated) {
-//       return res.json({
-//         message: "Lesson progress updated",
-//         lessonProgress: updated.LessonProgress
-//       });
-//     }
-
-//     // If not found, push new lesson progress
-//     const added = await User.findByIdAndUpdate(
-//       id,
-//       {
-//         $push: {
-//           LessonProgress: {
-//             lessonId,
-//             completedParts,
-//             isCompleted
-//           }
-//         }
-//       },
-//       { new: true }
-//     );
-
-//     return res.json({
-//       message: "Lesson progress added",
-//       lessonProgress: added.LessonProgress
-//     });
-
-//   } catch (error) {
-//     console.error(error);
-//     res.status(500).json({ message: "Server error" });
-//   }
-// }
